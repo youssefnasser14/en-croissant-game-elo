@@ -1,0 +1,92 @@
+diff --git a/src/components/panels/analysis/ReportPanel.tsx b/src/components/panels/analysis/ReportPanel.tsx
+index 1b723cc..42172d3 100644
+--- a/src/components/panels/analysis/ReportPanel.tsx
++++ b/src/components/panels/analysis/ReportPanel.tsx
+@@ -23,6 +23,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
+ import { activeTabAtom, currentReportModalOpenAtom } from "@/state/atoms";
+ import { ANNOTATION_INFO, isBasicAnnotation } from "@/utils/annotation";
+ import { getGameStats } from "@/utils/chess";
++import { estimateElo } from "@/utils/score";
+ 
+ import ReportModal from "./ReportModal";
+ 
+@@ -40,6 +41,8 @@ function ReportPanel() {
+ 
+   const stats = useMemo(() => getGameStats(root), [root]);
+ 
++  const headers = useStore(store, (s) => s.headers);
++  const moves = Math.floor(stats.evaluatedMoves / 2);
+   const hasMoves = stats.totalMoves > 0;
+   const hasScores = stats.evaluatedMoves > 0;
+   const compact = hasScores && !inProgress;
+@@ -102,8 +105,18 @@ function ReportPanel() {
+         </Group>
+         {hasScores && (
+           <SimpleGrid cols={2} spacing="xs">
+-            <AccuracyCard side="white" accuracy={stats.whiteAccuracy} cpl={stats.whiteCPL} />
+-            <AccuracyCard side="black" accuracy={stats.blackAccuracy} cpl={stats.blackCPL} />
++            <AccuracyCard
++              side="white"
++              accuracy={stats.whiteAccuracy}
++              cpl={stats.whiteCPL}
++              elo={estimateElo(stats.whiteCPL, moves, headers.white_elo)}
++            />
++            <AccuracyCard
++              side="black"
++              accuracy={stats.blackAccuracy}
++              cpl={stats.blackCPL}
++              elo={estimateElo(stats.blackCPL, moves, headers.black_elo)}
++            />
+           </SimpleGrid>
+         )}
+ 
+@@ -221,7 +234,17 @@ const GameStats = memo(
+     equal(prev.blackAnnotations, next.blackAnnotations),
+ );
+ 
+-function AccuracyCard({ side, cpl, accuracy }: { side: Side; cpl: number; accuracy: number }) {
++function AccuracyCard({
++  side,
++  cpl,
++  accuracy,
++  elo,
++}: {
++  side: Side;
++  cpl: number;
++  accuracy: number;
++  elo: number | null;
++}) {
+   const { t } = useTranslation();
+   const player = side === "white" ? t("Common.WHITE") : t("Common.BLACK");
+   return (
+@@ -260,6 +283,11 @@ function AccuracyCard({ side, cpl, accuracy }: { side: Side; cpl: number; accura
+             <Text size="xs" c="dimmed">
+               {cpl.toFixed(1)} ACPL
+             </Text>
++            {elo !== null && (
++              <Text size="sm" fw={600}>
++                Game rating ≈ {elo}
++              </Text>
++            )}
+           </>
+         ) : (
+           <Text size="sm" c="dimmed">
+diff --git a/src/utils/score.ts b/src/utils/score.ts
+index f0087dc..420003a 100644
+--- a/src/utils/score.ts
++++ b/src/utils/score.ts
+@@ -57,6 +57,14 @@ export function normalizeScore(score: ScoreValue, color: Color): number {
+     return minMax(cp, -CP_CEILING, CP_CEILING);
+ }
+ 
++// Rough heuristic, not Chess.com's formula.
++export function estimateElo(acpl: number, moves: number, rating?: number | null) {
++    if (!Number.isFinite(acpl) || moves < 10) return null;
++    let elo = 3100 * Math.exp(-0.01 * acpl);
++    if (rating) elo = 0.5 * elo + 0.5 * rating;
++    return Math.round(Math.min(3200, Math.max(100, elo)) / 50) * 50;
++}
++
+ function normalizeScores(
+     prev: ScoreValue,
+     next: ScoreValue,
